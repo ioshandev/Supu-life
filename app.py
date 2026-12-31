@@ -16,8 +16,8 @@ import coach_lib as coach  # Coach Supu engine: countdown picture and AI
 app = FastAPI()
 # key: (label, step)  — add a line here to add a tracker: button, history and chart come with it
 TRACK = {"pu": ("💪 Push-ups", 10), "sq": ("🦵 Squats", 10), "pl": ("🧘 Plank (s)", 30), "pull": ("🏋️ Pull-ups", 5), "situp": ("🔥 Sit-ups", 10), "run": ("🏃 Run km", 1),
-         "walk": ("🚶 Walk min", 10), "stretch": ("🤸 Stretch min", 5), "water": ("💧 Water", 1), "sun": ("☀️ Sunlight min", 10), "cold": ("🚿 Cold shower", 1),
-         "meditate": ("🕯 Meditate min", 5), "read": ("📖 Pages", 5), "english": ("🗣 English min", 10), "code": ("💻 Coding min", 30), "screen": ("📱 Screen hours", 1),
+         "walk": ("🚶 Walk min", 10), "water": ("💧 Water", 1), "cold": ("🚿 Cold shower", 1),
+         "read": ("📖 Pages", 5), "english": ("🗣 English min", 10), "code": ("💻 Coding min", 30), "screen": ("📱 Screen hours", 1),
          "saved": ("💰 Saved Rs", 100), "spent": ("💸 Spent Rs", 100), "help": ("🤝 Helped someone", 1), "family": ("👨‍👩‍👦 Family min", 15)}
 QUOTES = ["කැමැත්ත එනකම් ඉන්න එපා. පොඩියට පටන් ගන්න.", "ඊයේ වැටුණා නම් අද නැගිටින එක තමයි වැඩේ.", "එක හොඳ පැයක් මුළු දවසම හරවනවා.", "Phone එක ඈතින්, අරමුණ ළඟින්."]
 now = lambda: datetime.now(ZoneInfo("Asia/Colombo")); today = lambda: now().date(); ds = lambda d=None: str(d or today()); esc = html.escape
@@ -47,7 +47,7 @@ async def tg(method, files=None, **kw):
     return j["result"]
 
 B = lambda t, d: {"text": t, "callback_data": d[:60]}
-KB = {"keyboard": [["🏠 අද", "✅ Habits", "📝 To-do"], ["🌊 Urge SOS", "💪 Body", "🧠 Mind"], ["⚡ Strikes", "📊 Report", "⏳ Countdown"], ["🏅 Badges", "⏪ පරණ මම", "💡 Why"]], "resize_keyboard": True}
+KB = {"keyboard": [["🏠 අද", "✅ Habits", "📝 To-do"], ["🌊 Urge SOS", "💪 Body", "🧠 Mind"], ["⚡ Strikes", "📊 Report", "⏳ Countdown"], ["🏅 Badges", "⏪ පරණ මම", "💡 Why"], ["➕ Strike", "➕ Habit", "➕ Bad habit"], ["➕ To-do", "📕 වැරැද්දක්", "📜 History"]], "resize_keyboard": True}
 say = lambda chat, text, kb=None: tg("sendMessage", chat_id=chat, text=text[:4000], parse_mode="HTML", reply_markup=kb or KB)
 
 # ---------- numbers
@@ -113,7 +113,7 @@ async def sync(L, all_):
     await board(L, LIFE, "✅ Habits", hab); await board(L, LIFE, "🚫 Bad Habits", q)
     sc = [score(L, all_, d) for d in days]
     await board(L, LIFE, "📊 Score", head("LIFE SCORE") + f"අද ➜ <b>{sc[-1]}/100</b>\n{bar(sc[-1])}", chart("Score", sc, 100))
-    for key, title, top in [(k, v[0], v[1] * 10) for k, v in TRACK.items()] + [("sleep", "😴 Sleep", 12), ("mood", "🧠 Mood", 5)]:
+    for key, title, top in [(k, v[0], v[1] * 10) for k, v in TRACK.items()] + [("mood", "🧠 Mood", 5)]:
         v = [L["days"].get(ds(d), {}).get(key, 0) for d in days]
         if any(v): await board(L, LIFE, title, head(title) + f"අද ➜ <b>{v[-1]:g}</b>   🏆 {max(v):g}", chart(title.split(" ", 1)[1], v, max(top, int(max(v)) + 1)))
     await save(L)
@@ -123,8 +123,9 @@ def screen(L, all_, what):
     k = ds()
     if what == "h": return head("අද HABITS") + ("Button එක ඔබලා tick කරන්න" if L["habits"] else "➕ /habit නම"), [[B(("✅ " if h in L["log"].get(k, []) else "⬜ ") + h, f"h:{i}")] for i, h in enumerate(L["habits"])]
     if what == "t": return head("TO-DO") + "➕ /todo වැඩේ", [[B(("✅ " if x["ok"] else "⬜ ") + x["t"], f"t:{i}")] for i, x in enumerate(L["todo"]) if not x["ok"] or x["d"] == k]
-    d = L["days"].get(k, {})
-    if what == "b": return head("BODY") + f"💪 {d.get('pu', 0)}  🦵 {d.get('sq', 0)}  🧘 {d.get('pl', 0)}s  💧 {d.get('water', 0)}  😴 {d.get('sleep', 0)}h\n\n/sleep 7", [[B(f"{v[0]} +{v[1]}  ({d.get(n, 0):g})", f"a:{n}:{v[1]}") for n, v in list(TRACK.items())[i:i + 2]] for i in range(0, len(TRACK), 2)]
+    d = L["days"].get(k, {}); shown = [(n, v) for n, v in TRACK.items() if n not in L.get("hide", [])]
+    if what == "x": return head("TRACKERS") + "ඕන නැති ඒවා ඔබලා හංගන්න", [[B(("🚫 " if n in L.get("hide", []) else "✅ ") + v[0], f"x:{n}")] for n, v in TRACK.items()]
+    if what == "b": return head("BODY") + f"💪 {d.get('pu', 0)}  🦵 {d.get('sq', 0)}  🧘 {d.get('pl', 0)}s  💧 {d.get('water', 0)}", [[B(f"{v[0]} +{v[1]}  ({d.get(n, 0):g})", f"a:{n}:{v[1]}") for n, v in shown[i:i + 2]] for i in range(0, len(shown), 2)] + [[B("⚙️ Trackers හංගන්න / පෙන්නන්න", "v:x")]]
     return head("MIND") + f"Mood: {d.get('mood', '—')}\n📓 {esc(d.get('journal', '/journal අද දවස ගැන'))}", [[B(e, f"m:{i}") for i, e in enumerate(("😞", "😕", "😐", "🙂", "🔥"), 1)]]
 
 def report(L, all_):
@@ -157,7 +158,7 @@ async def picture(chat, all_):
 
 AGENT = """You are Supu Life, a warm, direct discipline coach for a Sri Lankan A/L repeat student. Reply in simple Sinhala.
 Return ONLY JSON: {"actions":[...],"reply":"short helpful answer"}. Actions: {"a":"habit","name":"<one of HABITS>"} {"a":"track","key":"<one of KEYS>","value":number}
-{"a":"todo","text":"..."} {"a":"sleep","value":hours} {"a":"mood","value":1-5}. Record only what was clearly said. Never shame a slip.
+{"a":"todo","text":"..."} {"a":"mood","value":1-5}. Record only what was clearly said. Never shame a slip.
 If there is any sign of self-harm, do not coach: urge them to call 1926 now and tell someone near them."""
 
 async def ai(chat, L, all_, text):
@@ -172,7 +173,7 @@ async def ai(chat, L, all_, text):
             if x["a"] == "habit" and x["name"] in L["habits"]: L["log"][k] = list(dict.fromkeys(L["log"].get(k, []) + [x["name"]])); saved.append("✅ " + x["name"])
             elif x["a"] == "track" and x["key"] in TRACK and 0 < float(x["value"]) <= 100000: day[x["key"]] = day.get(x["key"], 0) + float(x["value"]); saved.append(f"{TRACK[x['key']][0]} +{float(x['value']):g}")
             elif x["a"] == "todo": L["todo"].append({"t": str(x["text"])[:50], "d": k, "ok": False}); saved.append("📝 " + str(x["text"])[:50])
-            elif x["a"] in ("sleep", "mood") and 0 < float(x["value"]) <= (24 if x["a"] == "sleep" else 5): day[x["a"]] = float(x["value"]); saved.append(f"{x['a']} {x['value']}")
+            elif x["a"] in ("mood",) and 0 < float(x["value"]) <= (24 if x["a"] == "sleep" else 5): day[x["a"]] = float(x["value"]); saved.append(f"{x['a']} {x['value']}")
         except Exception: continue
     await save(L)
     await say(chat, head("SUPU COACH") + esc(str(j.get("reply", "")))[:2500] + ("\n\n💾 " + esc(" · ".join(saved)) if saved else ""))
@@ -195,28 +196,39 @@ async def on_message(m):
     L, all_ = await load(); k = ds()
     if m.get("photo"):
         live = {n: v for n, v in L["strikes"].items() if len(v["days"]) < v["len"]}
-        name = next((n for n in live if n.lower() in text.lower()), next(iter(live)) if len(live) == 1 else None)
-        if not name: return await say(chat, "Strike එකේ නම caption එකට දාන්න: " + ", ".join(live) if live else "මුලින් /strike නම 30")
-        v = live[name]
-        if k not in v["days"]: v["days"].append(k)
-        cap = head(f"⚡ {esc(name)} · DAY {len(v['days'])}/{v['len']}") + f"📅 {today():%d %b %Y}\n{bar(len(v['days']) / v['len'] * 100)}\n📝 {esc(text) or '—'}\n\n" + ("🏆 STRIKE එක ඉවරයි! සුපිරි!" if len(v["days"]) >= v["len"] else "🔥 දිගටම!")
-        pid = m["photo"][-1]["file_id"]
-        if STRIKE: await tg("sendPhoto", chat_id=STRIKE, message_thread_id=await topic(L, STRIKE, f"⚡ {name}"), photo=pid, caption=cap, parse_mode="HTML")
-        if COME:
-            mt = all_.get("_topic_" + k[:7]) or await topic(L, COME, "📸 " + k[:7])
-            try: await tg("sendPhoto", chat_id=COME, message_thread_id=mt, photo=pid, caption=cap, parse_mode="HTML")
-            except Exception as e: await say(chat, f"⚠️ Comeback: {e}")
-        await save(L); return await say(chat, f"✅ Day {len(v['days'])}/{v['len']}")
+        names = [n for n in live if n.lower() in text.lower()] or list(live)
+        if not names: return await say(chat, "මුලින් ➕ Strike ඔබන්න")
+        for name in names:
+            v = live[name]
+            if k not in v["days"]: v["days"].append(k)
+            cap = head(f"⚡ {esc(name)} · DAY {len(v['days'])}/{v['len']}") + f"📅 {today():%d %b %Y}\n{bar(len(v['days']) / v['len'] * 100)}\n📝 {esc(text) or '—'}\n\n" + ("🏆 STRIKE එක ඉවරයි! සුපිරි!" if len(v["days"]) >= v["len"] else "🔥 දිගටම!")
+            pid = m["photo"][-1]["file_id"]
+            if STRIKE: await tg("sendPhoto", chat_id=STRIKE, message_thread_id=await topic(L, STRIKE, f"⚡ {name}"), photo=pid, caption=cap, parse_mode="HTML")
+            if COME:
+                mt = all_.get("_topic_" + k[:7]) or await topic(L, COME, "📸 " + k[:7])
+                try: await tg("sendPhoto", chat_id=COME, message_thread_id=mt, photo=pid, caption=cap, parse_mode="HTML")
+                except Exception as e: await say(chat, f"⚠️ Comeback: {e}")
+        await save(L); return await say(chat, "✅ " + " · ".join(f"{n} Day {len(live[n]['days'])}" for n in names))
+    asks = {"➕ Strike": ("/strike", "Strike එකේ නමයි දවස් ගාණයි. උදා: Study 30"), "➕ Habit": ("/habit", "Habit එකේ නම"),
+            "➕ Bad habit": ("/quit", "නවත්තන්න ඕන දේ"), "➕ To-do": ("/todo", "කරන්න ඕන වැඩේ"), "📕 වැරැද්දක්": ("/mistake", "මොකද වුණේ? ඊළඟ පාර මොකද කරන්නේ?")}
+    if text in asks:
+        L["ask"] = asks[text][0]; await save(L); return await say(chat, "✍️ " + asks[text][1])
+    if L.get("ask") and text and not text.startswith("/") and text not in sum(KB["keyboard"], []):
+        cmd, arg = L["ask"], text
+    L.pop("ask", None)
+    if text == "📜 History":
+        rows = [(x["d"], "📕 " + x["t"]) for x in L.get("mistakes", [])] + [(d, "↩️ Slip · " + n) for n, q in L["quit"].items() for d in q["slips"]]
+        await save(L); return await say(chat, head("HISTORY") + ("\n\n".join(f"<b>{d}</b>\n{esc(t)}" for d, t in sorted(rows)[-15:]) or "තාම මොකුත් නෑ"))
     views = {"✅ Habits": "h", "📝 To-do": "t", "💪 Body": "b", "🧠 Mind": "m"}
     if text in views: t, kb = screen(L, all_, views[text]); return await say(chat, t, {"inline_keyboard": kb})
     if cmd == "/habit" and arg: L["habits"] = list(dict.fromkeys(L["habits"] + [arg[:40]]))
+    elif cmd == "/mistake" and arg: L.setdefault("mistakes", []).append({"d": k, "t": arg[:500]})
     elif cmd == "/todo" and arg: L["todo"] = L["todo"][-60:] + [{"t": arg[:50], "d": k, "ok": False}]
     elif cmd == "/quit" and arg: L["quit"].setdefault(arg[:30], {"start": k, "best": 0, "slips": []})
     elif cmd == "/remove" and arg: L["habits"] = [h for h in L["habits"] if h != arg]; L["quit"].pop(arg, None); L["strikes"].pop(arg, None)
     elif cmd == "/strike" and len(arg.rsplit(" ", 1)) == 2 and arg.rsplit(" ", 1)[1].isdigit():
         n, days = arg.rsplit(" ", 1); L["strikes"].setdefault(n[:30], {"len": min(int(days), 365), "days": []})
         if STRIKE: await topic(L, STRIKE, f"⚡ {n[:30]}")
-    elif cmd == "/sleep" and arg.replace(".", "", 1).isdigit(): L["days"].setdefault(k, {})["sleep"] = min(float(arg), 24)
     elif cmd == "/journal" and arg: L["days"].setdefault(k, {})["journal"] = arg[:1000]  # private: never posted to a group
     elif text == "🌊 Urge SOS" or cmd == "/urge":
         L.setdefault("urges", []).append({"d": k, "h": now().hour}); await save(L)
@@ -230,11 +242,11 @@ async def on_message(m):
     elif text == "💡 Why": return await say(chat, head("ඇයි මම මේක කරන්නේ") + esc(L.get("why") or "/why ඔයාගේ හේතුව ලියන්න"))
     elif text == "🏠 අද": return await say(chat, home(L, all_))
     elif cmd == "/setup":
-        for n in ("🧭 Guide", "✅ Habits", "🚫 Bad Habits", "📊 Score", "💪 Push-ups", "🦵 Squats", "🧘 Plank (s)", "💧 Water", "😴 Sleep", "🧠 Mood"): 
+        for n in ("🧭 Guide", "✅ Habits", "🚫 Bad Habits", "📊 Score", "💪 Push-ups", "🦵 Squats", "🧘 Plank (s)", "💧 Water", "🧠 Mood"): 
             if LIFE: await topic(L, LIFE, n)
     elif text and not text.startswith("/"): return await ai(chat, L, all_, text)
     else:
-        return await say(chat, head("SUPU LIFE") + "💬 නිකන්ම කියන්න: අද push-ups 30ක් කළා\n/why හේතුව\n/setup · /habit නම · /quit නම\n/todo වැඩේ · /strike නම 30\n/sleep 7 · /journal … · /remove නම\n📸 Photo = strike day")
+        return await say(chat, head("SUPU LIFE") + "💬 නිකන්ම කියන්න: අද push-ups 30ක් කළා\n/why හේතුව\n/setup · /habit නම · /quit නම\n/todo වැඩේ · /strike නම 30\n/journal … · /remove නම\n📸 Photo = strike day")
     await save(L); await sync(L, all_); await say(chat, "✅ හරි")
 
 async def on_tap(q):
@@ -245,6 +257,9 @@ async def on_tap(q):
         name = L["habits"][int(a[1])]; done = L["log"].setdefault(k, []); done.remove(name) if name in done else done.append(name); view = "h"
     elif a[0] == "t" and int(a[1]) < len(L["todo"]): x = L["todo"][int(a[1])]; x["ok"] = not x["ok"]; x["d"] = k; view = "t"
     elif a[0] == "a": day[a[1]] = day.get(a[1], 0) + int(a[2]); view = "b"
+    elif a[0] == "v": view = "x"
+    elif a[0] == "x":
+        hide = L.setdefault("hide", []); hide.remove(a[1]) if a[1] in hide else hide.append(a[1]); view = "x"
     elif a[0] == "m": day["mood"] = int(a[1]); view = "m"
     elif a[0] == "u":
         if a[1] == "0":
