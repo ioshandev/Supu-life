@@ -47,7 +47,7 @@ async def tg(method, files=None, **kw):
     return j["result"]
 
 B = lambda t, d: {"text": t, "callback_data": d[:60]}
-KB = {"keyboard": [["🏠 අද", "✅ Habits", "📝 To-do"], ["🌊 Urge SOS", "💪 Body", "🧠 Mind"], ["⚡ Strikes", "📊 Report", "⏳ Countdown"], ["🏅 Badges", "⏪ පරණ මම", "💡 Why"], ["➕ Strike", "➕ Habit", "➕ Bad habit"], ["➕ To-do", "📕 වැරැද්දක්", "📜 History"]], "resize_keyboard": True}
+KB = {"keyboard": [["🏠 අද", "✅ Habits", "📝 To-do"], ["🌊 Urge SOS", "💪 Body", "🧠 Mind"], ["⚡ Strikes", "📊 Report", "⏳ Countdown"], ["🏅 Badges", "⏪ පරණ මම", "💡 Why"], ["📕 වැරැද්දක්", "📜 History", "⚙️ Settings"]], "resize_keyboard": True}
 say = lambda chat, text, kb=None: tg("sendMessage", chat_id=chat, text=text[:4000], parse_mode="HTML", reply_markup=kb or KB)
 
 # ---------- numbers
@@ -197,7 +197,7 @@ async def on_message(m):
     if m.get("photo"):
         live = {n: v for n, v in L["strikes"].items() if len(v["days"]) < v["len"]}
         names = [n for n in live if n.lower() in text.lower()] or list(live)
-        if not names: return await say(chat, "මුලින් ➕ Strike ඔබන්න")
+        if not names: return await say(chat, "මුලින් ⚙️ Settings → ➕ Strike ඔබන්න")
         for name in names:
             v = live[name]
             if k not in v["days"]: v["days"].append(k)
@@ -209,6 +209,8 @@ async def on_message(m):
                 try: await tg("sendPhoto", chat_id=COME, message_thread_id=mt, photo=pid, caption=cap, parse_mode="HTML")
                 except Exception as e: await say(chat, f"⚠️ Comeback: {e}")
         await save(L); return await say(chat, "✅ " + " · ".join(f"{n} Day {len(live[n]['days'])}" for n in names))
+    if text == "⚙️ Settings":
+        return await say(chat, head("SETTINGS"), {"inline_keyboard": [[B("➕ Strike", "ask:strike"), B("➕ Habit", "ask:habit")], [B("➕ Bad habit", "ask:quit"), B("➕ To-do", "ask:todo")]]})
     asks = {"➕ Strike": ("/strike", "Strike එකේ නමයි දවස් ගාණයි. උදා: Study 30"), "➕ Habit": ("/habit", "Habit එකේ නම"),
             "➕ Bad habit": ("/quit", "නවත්තන්න ඕන දේ"), "➕ To-do": ("/todo", "කරන්න ඕන වැඩේ"), "📕 වැරැද්දක්": ("/mistake", "මොකද වුණේ? ඊළඟ පාර මොකද කරන්නේ?")}
     if text in asks:
@@ -252,6 +254,9 @@ async def on_message(m):
 async def on_tap(q):
     if q["from"]["id"] not in OWNERS: return
     await tg("answerCallbackQuery", callback_query_id=q["id"]); L, all_ = await load(); k = ds(); a = q["data"].split(":"); view = None
+    if a[0] == "ask":
+        hint = {"strike": "Strike එකේ නමයි දවස් ගාණයි. උදා: Study 30", "habit": "Habit එකේ නම", "quit": "නවත්තන්න ඕන දේ", "todo": "කරන්න ඕන වැඩේ"}[a[1]]
+        L["ask"] = "/" + a[1]; await save(L); return await say(q["message"]["chat"]["id"], "✍️ " + hint)
     day = L["days"].setdefault(k, {})
     if a[0] == "h" and int(a[1]) < len(L["habits"]):
         name = L["habits"][int(a[1])]; done = L["log"].setdefault(k, []); done.remove(name) if name in done else done.append(name); view = "h"
