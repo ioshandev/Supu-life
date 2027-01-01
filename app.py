@@ -1,5 +1,5 @@
 """Supu Life bot: habits, quit streaks, urge SOS, to-do, body, mind, strikes."""
-import os, io, json, html, asyncio
+import os, io, json, html, asyncio, hashlib
 from datetime import datetime, timedelta, date
 from zoneinfo import ZoneInfo
 import httpx
@@ -28,15 +28,40 @@ async def db(method="GET", **kw):
         r = await c.request(method, f"{SB}/rest/v1/app_data", headers=h, **kw); r.raise_for_status()
         return r.json() if method == "GET" else None
 
+hid = lambda h: (h["id"], h["t"]) if isinstance(h, dict) else (h[0], h[1])
+
 async def load():
-    """Returns (life data, Coach Supu data). Life data lives under one hidden key."""
+    """One habit list for everything: the website's `habits` and `hlog`. The rest of the life data is under `_life`."""
     all_ = {x["k"]: x["v"] for x in await db(params={"tg_id": f"eq.{UID}", "select": "k,v"})}
     L = all_.get("_life") or {}
-    for k, v in (("habits", []), ("log", {}), ("quit", {}), ("todo", []), ("days", {}), ("strikes", {}), ("topics", {}), ("msg", {})): L.setdefault(k, v)
+    for k, v in (("quit", {}), ("todo", []), ("days", {}), ("strikes", {}), ("topics", {}), ("msg", {})): L.setdefault(k, v)
+    web = [hid(h) for h in (all_["habits"] if "habits" in all_ else coach.HAB_DEF)]
+    names = dict(web)
+    log_ = {d: [names[i] for i in ids if i in names] for d, ids in (all_.get("hlog") or {}).items()}
+    habits = [t for _, t in web]
+    for t in L.pop("habits", []):  # habits kept separately by the first version move over once
+        if t not in habits: habits.append(t)
+    for d, got in L.pop("log", {}).items(): log_[d] = list(dict.fromkeys(log_.get(d, []) + got))
+    L["habits"], L["log"] = habits, log_
+    L["_was"] = (web, {d: list(v) for d, v in (all_.get("hlog") or {}).items()}, all_)
     return L, all_
 
 async def save(L):
-    await db("POST", json=[{"tg_id": UID, "k": "_life", "v": L, "updated_at": datetime.utcnow().isoformat() + "Z"}])
+    web, old_log, all_ = L["_was"]
+    ids = {t: i for i, t in web}
+    for t in L["habits"]:
+        if t not in ids: ids[t] = "L" + hashlib.md5(t.encode()).hexdigest()[:10]
+    habits = [{"id": ids[t], "t": t} for t in L["habits"]]
+    known = {i for i, _ in web}
+    hlog = {}
+    for d in set(old_log) | set(L["log"]):  # ticks of habits we do not know are left as they were
+        hlog[d] = [i for i in old_log.get(d, []) if i not in known] + [ids[t] for t in L["log"].get(d, []) if t in L["habits"]]
+    stamp = datetime.utcnow().isoformat() + "Z"
+    rows = [{"tg_id": UID, "k": "_life", "v": {k: v for k, v in L.items() if k not in ("habits", "log", "_was")}, "updated_at": stamp}]
+    if [(h["id"], h["t"]) for h in habits] != web or "habits" not in all_: rows.append({"tg_id": UID, "k": "habits", "v": habits, "updated_at": stamp}); all_["habits"] = habits
+    if hlog != old_log: rows.append({"tg_id": UID, "k": "hlog", "v": hlog, "updated_at": stamp}); all_["hlog"] = hlog
+    await db("POST", json=rows)
+    L["_was"] = ([(h["id"], h["t"]) for h in habits], {d: list(v) for d, v in hlog.items()}, all_)
 
 async def tg(method, files=None, **kw):
     async with httpx.AsyncClient(timeout=30) as c:
@@ -314,11 +339,6 @@ async def on_tap(q):
             v = list(L["strikes"].values())[int(val)]; v.setdefault("resets", []).append(ds()); v["days"] = []; val = "resets"
         if kind == "g":
             L["habits"] = list(dict.fromkeys(L["habits"] + cards.PRESETS)); val = "checkin"
-            old = all_.get("habits")
-            if old:  # also add them to the website's habit list
-                have = {(h["t"] if isinstance(h, dict) else h[1]).lower() for h in old}
-                new = old + [{"id": f"p{i}", "t": n} for i, n in enumerate(cards.PRESETS) if n.lower() not in have]
-                await db("POST", json=[{"tg_id": UID, "k": "habits", "v": new, "updated_at": datetime.utcnow().isoformat() + "Z"}])
         t, kb = hq(L, all_, val); await save(L); await say(chat, t, {"inline_keyboard": kb}); return await sync(L, all_)
     k = ds(); a = q["data"].split(":"); view = None
     day = L["days"].setdefault(k, {})
