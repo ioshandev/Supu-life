@@ -13,12 +13,12 @@ LIFE, STRIKE, COME = (int(E(n) or 0) for n in ("LIFE_GROUP_ID", "STRIKE_GROUP_ID
 SK = "ghostAppElite_V3_StandardBlue"; HERE = os.path.dirname(os.path.abspath(__file__))
 os.environ.setdefault("BOT_TOKEN", TOKEN or "1:x")
 import coach_lib as coach  # Coach Supu engine: countdown picture and AI
+import cards
 app = FastAPI()
 # key: (label, step)  — add a line here to add a tracker: button, history and chart come with it
-TRACK = {"pu": ("💪 Push-ups", 10), "sq": ("🦵 Squats", 10), "pl": ("🧘 Plank (s)", 30), "pull": ("🏋️ Pull-ups", 5), "situp": ("🔥 Sit-ups", 10), "run": ("🏃 Run km", 1),
-         "walk": ("🚶 Walk min", 10), "water": ("💧 Water", 1), "cold": ("🚿 Cold shower", 1),
-         "read": ("📖 Pages", 5), "english": ("🗣 English min", 10), "code": ("💻 Coding min", 30), "screen": ("📱 Screen hours", 1),
-         "saved": ("💰 Saved Rs", 100), "spent": ("💸 Spent Rs", 100), "help": ("🤝 Helped someone", 1), "family": ("👨‍👩‍👦 Family min", 15)}
+TRACK = {"pu": ("💪 Push-ups", 10), "sq": ("🦵 Squats", 10), "pl": ("🧘 Plank (s)", 30), "pull": ("🏋️ Pull-ups", 5), "situp": ("🔥 Sit-ups", 10),
+         "run": ("🏃 Run km", 1), "walk": ("🚶 Walk min", 10), "read": ("📖 Pages", 5), "screen": ("📱 Screen hours", 1)}
+EXERCISE = ("pu", "sq", "pl", "pull", "situp", "run", "walk")
 QUOTES = ["කැමැත්ත එනකම් ඉන්න එපා. පොඩියට පටන් ගන්න.", "ඊයේ වැටුණා නම් අද නැගිටින එක තමයි වැඩේ.", "එක හොඳ පැයක් මුළු දවසම හරවනවා.", "Phone එක ඈතින්, අරමුණ ළඟින්."]
 now = lambda: datetime.now(ZoneInfo("Asia/Colombo")); today = lambda: now().date(); ds = lambda d=None: str(d or today()); esc = html.escape
 
@@ -47,7 +47,7 @@ async def tg(method, files=None, **kw):
     return j["result"]
 
 B = lambda t, d: {"text": t, "callback_data": d[:60]}
-KB = {"keyboard": [["🏠 අද", "✅ Habits", "📝 To-do"], ["🌊 Urge SOS", "💪 Body", "🧠 Mind"], ["⚡ Strikes", "📊 Report", "⏳ Countdown"], ["🏅 Badges", "⏪ පරණ මම", "💡 Why"], ["📕 වැරැද්දක්", "📜 History", "⚙️ Settings"]], "resize_keyboard": True}
+KB = {"keyboard": [["⏳ Countdown", "🏠 අද", "✅ Habits"], ["🔥 Strikes HQ", "🌊 Urge SOS", "⚙️ Settings"]], "resize_keyboard": True}
 say = lambda chat, text, kb=None: tg("sendMessage", chat_id=chat, text=text[:4000], parse_mode="HTML", reply_markup=kb or KB)
 
 # ---------- numbers
@@ -113,9 +113,30 @@ async def sync(L, all_):
     await board(L, LIFE, "✅ Habits", hab); await board(L, LIFE, "🚫 Bad Habits", q)
     sc = [score(L, all_, d) for d in days]
     await board(L, LIFE, "📊 Score", head("LIFE SCORE") + f"අද ➜ <b>{sc[-1]}/100</b>\n{bar(sc[-1])}", chart("Score", sc, 100))
-    for key, title, top in [(k, v[0], v[1] * 10) for k, v in TRACK.items()] + [("mood", "🧠 Mood", 5)]:
-        v = [L["days"].get(ds(d), {}).get(key, 0) for d in days]
-        if any(v): await board(L, LIFE, title, head(title) + f"අද ➜ <b>{v[-1]:g}</b>   🏆 {max(v):g}", chart(title.split(" ", 1)[1], v, max(top, int(max(v)) + 1)))
+    ex = [sum(1 for e in EXERCISE if L["days"].get(ds(d), {}).get(e)) for d in days]
+    v = L["days"].get(ds(), {}); total = "\n".join(f"{TRACK[e][0]} ➜ <b>{v[e]:g}</b>" for e in EXERCISE if v.get(e))
+    if any(ex): await board(L, LIFE, "🏋️ Exercise", head("EXERCISE") + (total or "අද තාම නෑ"), chart("Exercise", ex, 10))
+    coach_log = all_.get("hlog") or {}; ids = {(h["id"] if isinstance(h, dict) else h[0]): (h["t"] if isinstance(h, dict) else h[1]) for h in all_.get("habits") or []}
+    names = {n: {d for d, hs in L["log"].items() if n in hs} for n in L["habits"]}
+    for d, hs in coach_log.items():  # ticks made on the website count too
+        for i in hs:
+            if i in ids: names.setdefault(ids[i], set()).add(d)
+    live = sum(len(x["days"]) < x["len"] for x in L["strikes"].values())
+    for name, got in names.items():
+        cur, best = cards.streaks(got, t); hit = sum(ds(d) in got for d in days)
+        week = " ".join(("✅ " if ds(t - timedelta(t.weekday() - i)) in got else "☐ ") + w for i, w in enumerate(("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")))
+        cap = (f"⚡ <b>HABIT TRACKER</b>\n\nHABIT: <b>{esc(name)}</b>\n📅 START: {min(got) if got else ds()}\n🔥 STREAK: {cur} Days  ·  🏆 {best}\n\n📊 <b>PROGRESS</b>\n"
+               f"• Completed: {hit}\n• Missed: {t.day - hit}\n• Rate: {round(hit * 100 / t.day)}%\n{bar(hit * 100 / t.day)}\n\n📆 <b>DAILY CHECK-IN</b>\n{week}\n\n<i>CONSISTENCY OVER PERFECTION.</i>\nOMEGAVX | LIFE OS")
+        sig = f"{sorted(got)}{study(all_, t)}{live}"
+        if L.setdefault("sig", {}).get(name) != sig:
+            await board(L, LIFE, f"✅ {name}"[:60], cap, cards.life_card(name, got, t, study(all_, t), live)); L["sig"][name] = sig
+    ticked = [n for n, got in names.items() if ds() in got]
+    await board(L, LIFE, "📅 Daily Check-in", head(f"DAILY CHECK-IN · {ds()}") + "\n".join(f"{'✅' if n in ticked else '⬜'} {esc(n)}" for n in names) + f"\n\n🎯 {len(ticked)}/{len(names)}   📚 {study(all_, t):.1f}h")
+    for name, x in L["strikes"].items():
+        sig = f"{x['days']}{x.get('resets')}{ds()}"
+        if L.setdefault("sig", {}).get("s:" + name) != sig:
+            cur, best = cards.streaks(set(x["days"]), t)
+            await board(L, STRIKE, f"⚡ {name}", head(esc(name)) + f"⏱ Duration ➜ {x['len']} days\n✅ Day {len(x['days'])}\n🔥 Streak {cur} · 🏆 {best}\n📚 {study(all_, t):.1f}h · habits {len(ticked)}\n{bar(min(len(x['days']) * 100 / x['len'], 100))}", cards.strike_card(name, x, t)); L["sig"]["s:" + name] = sig
     await save(L)
 
 # ---------- screens
@@ -152,7 +173,7 @@ def past(L, all_):
 async def picture(chat, all_):
     try:
         img, _, _ = coach.banner(all_)
-        await tg("sendPhoto", files={"photo": ("c.jpg", img.getvalue())}, chat_id=str(chat), caption=countdown(all_), parse_mode="HTML")
+        await tg("sendPhoto", files={"photo": ("c.jpg", img.getvalue())}, chat_id=str(chat), caption=countdown(all_), parse_mode="HTML", reply_markup={"inline_keyboard": [[B("🏠 අද", "g:home"), B("✅ Habits", "g:habits")], [B("🔥 Strikes HQ", "q:home"), B("📊 Report", "g:report")], [B("🌊 Urge SOS", "g:urge"), B("🔄 Refresh", "g:count")]]})
     except Exception as e:
         print("banner", e); await say(chat, countdown(all_))
 
@@ -179,6 +200,27 @@ async def ai(chat, L, all_, text):
     await say(chat, head("SUPU COACH") + esc(str(j.get("reply", "")))[:2500] + ("\n\n💾 " + esc(" · ".join(saved)) if saved else ""))
     if saved: await sync(L, all_)
 
+HQ = [("🎯 Challenge Center", "center"), ("🔥 Active Strikes", "active"), ("📅 Daily Check-in", "checkin"), ("📊 Analytics", "stats"), ("🏆 Milestones", "miles"),
+      ("🔄 Reset History", "resets"), ("🧾 Strike Records", "records"), ("🧠 Discipline Notes", "notes"), ("⚔️ New Missions", "missions"), ("🏅 Hall of Fame", "fame")]
+MISSIONS = ["Study 8h", "Exercise", "No Phone Night", "Detox", "Wake Early"]
+
+def hq(L, all_, what):
+    S_ = L["strikes"]; row = lambda n, v: f"⚡ <b>{esc(n)}</b>  Day {len(v['days'])}/{v['len']}\n{bar(min(len(v['days']) * 100 / v['len'], 100))}"
+    join = lambda rows, empty: "\n\n".join(rows) or empty
+    kb = [[B(a, "q:" + x) for a, x in HQ[i:i + 2]] for i in range(0, len(HQ), 2)]
+    if what == "center": return head("CHALLENGE CENTER") + "Mission එකක් තෝරන්න", [[B(f"{m} · {n}d", f"n:{i}:{n}") for n in (21, 31, 90)] for i, m in enumerate(MISSIONS)]
+    if what == "active": t = join([row(n, v) for n, v in S_.items() if len(v["days"]) < v["len"]], "Active strikes නෑ")
+    elif what == "checkin": return screen(L, all_, "h")
+    elif what == "stats": t = f"⚡ Strikes {len(S_)}\n✅ Strike days {sum(len(v['days']) for v in S_.values())}\n🔄 Resets {sum(len(v.get('resets', [])) for v in S_.values())}"
+    elif what == "miles": t = join([f"<b>{esc(n)}</b>\n" + "  ".join(("🏆" if len(v["days"]) >= m else "🔒") + str(m) for m in (7, 14, 21, 31)) for n, v in S_.items()], "—")
+    elif what == "resets": return head("RESET HISTORY") + join([f"{esc(n)}: {', '.join(v['resets'])}" for n, v in S_.items() if v.get("resets")], "Reset නෑ"), [[B("🔄 " + n[:25], f"r:{i}")] for i, n in enumerate(S_)]
+    elif what == "records": t = join([row(n, v) for n, v in S_.items()], "—")
+    elif what == "notes": t = join([f"{x['d']} · {esc(x['t'])}" for x in L.get("mistakes", [])[-10:]], "📕 වැරැද්දක් button එකෙන් ලියන්න")
+    elif what == "missions": return hq(L, all_, "center")
+    elif what == "fame": t = join([f"🏅 {esc(n)} · best {cards.streaks(set(v['days']), today())[1]} days" for n, v in S_.items()], "—")
+    else: return head("STRIKES HQ") + "DISCIPLINE • CHALLENGES • CONSISTENCY", kb
+    return head(dict((x, a) for a, x in HQ)[what]) + t, [[B("⬅️ Strikes HQ", "q:home")]]
+
 def home(L, all_):
     s = score(L, all_, today()); k = ds()
     strikes = "".join(f"\n⚡ {esc(n)}  Day {len(v['days'])}/{v['len']}" for n, v in L["strikes"].items() if len(v["days"]) < v["len"])
@@ -193,11 +235,14 @@ async def on_message(m):
     chat = m["chat"]["id"]
     if m["chat"]["type"] != "private" or m["from"]["id"] not in OWNERS: return
     text = (m.get("text") or m.get("caption") or "").strip(); w = text.split(maxsplit=1); cmd = w[0].lower() if w else ""; arg = w[1].strip() if len(w) > 1 else ""
+    if m.get("message_id"):
+        try: await tg("setMessageReaction", chat_id=chat, message_id=m["message_id"], reaction=[{"type": "emoji", "emoji": "🔥" if m.get("photo") else "👍"}])
+        except Exception as e: print(e)
     L, all_ = await load(); k = ds()
     if m.get("photo"):
         live = {n: v for n, v in L["strikes"].items() if len(v["days"]) < v["len"]}
         names = [n for n in live if n.lower() in text.lower()] or list(live)
-        if not names: return await say(chat, "මුලින් ⚙️ Settings → ➕ Strike ඔබන්න")
+        if not names: return await say(chat, "මුලින් ➕ Strike ඔබන්න")
         for name in names:
             v = live[name]
             if k not in v["days"]: v["days"].append(k)
@@ -209,8 +254,6 @@ async def on_message(m):
                 try: await tg("sendPhoto", chat_id=COME, message_thread_id=mt, photo=pid, caption=cap, parse_mode="HTML")
                 except Exception as e: await say(chat, f"⚠️ Comeback: {e}")
         await save(L); return await say(chat, "✅ " + " · ".join(f"{n} Day {len(live[n]['days'])}" for n in names))
-    if text == "⚙️ Settings":
-        return await say(chat, head("SETTINGS"), {"inline_keyboard": [[B("➕ Strike", "ask:strike"), B("➕ Habit", "ask:habit")], [B("➕ Bad habit", "ask:quit"), B("➕ To-do", "ask:todo")]]})
     asks = {"➕ Strike": ("/strike", "Strike එකේ නමයි දවස් ගාණයි. උදා: Study 30"), "➕ Habit": ("/habit", "Habit එකේ නම"),
             "➕ Bad habit": ("/quit", "නවත්තන්න ඕන දේ"), "➕ To-do": ("/todo", "කරන්න ඕන වැඩේ"), "📕 වැරැද්දක්": ("/mistake", "මොකද වුණේ? ඊළඟ පාර මොකද කරන්නේ?")}
     if text in asks:
@@ -221,6 +264,11 @@ async def on_message(m):
     if text == "📜 History":
         rows = [(x["d"], "📕 " + x["t"]) for x in L.get("mistakes", [])] + [(d, "↩️ Slip · " + n) for n, q in L["quit"].items() for d in q["slips"]]
         await save(L); return await say(chat, head("HISTORY") + ("\n\n".join(f"<b>{d}</b>\n{esc(t)}" for d, t in sorted(rows)[-15:]) or "තාම මොකුත් නෑ"))
+    if text == "⚙️ Settings":
+        menu = ["➕ Strike", "➕ Habit", "➕ Bad habit", "➕ To-do", "📝 To-do", "📕 වැරැද්දක්", "📜 History", "💪 Body", "🧠 Mind", "🏅 Badges", "⏪ පරණ මම", "💡 Why", "📊 Report"]
+        return await say(chat, head("SETTINGS"), {"inline_keyboard": [[B(x, "k:" + x) for x in menu[i:i + 2]] for i in range(0, len(menu), 2)] + [[B("📂 10 habits එකතු කරන්න", "g:ten")]]})
+    if text == "🔥 Strikes HQ":
+        t, kb = hq(L, all_, "home"); return await say(chat, t, {"inline_keyboard": kb})
     views = {"✅ Habits": "h", "📝 To-do": "t", "💪 Body": "b", "🧠 Mind": "m"}
     if text in views: t, kb = screen(L, all_, views[text]); return await say(chat, t, {"inline_keyboard": kb})
     if cmd == "/habit" and arg: L["habits"] = list(dict.fromkeys(L["habits"] + [arg[:40]]))
@@ -253,10 +301,26 @@ async def on_message(m):
 
 async def on_tap(q):
     if q["from"]["id"] not in OWNERS: return
-    await tg("answerCallbackQuery", callback_query_id=q["id"]); L, all_ = await load(); k = ds(); a = q["data"].split(":"); view = None
-    if a[0] == "ask":
-        hint = {"strike": "Strike එකේ නමයි දවස් ගාණයි. උදා: Study 30", "habit": "Habit එකේ නම", "quit": "නවත්තන්න ඕන දේ", "todo": "කරන්න ඕන වැඩේ"}[a[1]]
-        L["ask"] = "/" + a[1]; await save(L); return await say(q["message"]["chat"]["id"], "✍️ " + hint)
+    await tg("answerCallbackQuery", callback_query_id=q["id"]); chat = q["message"]["chat"]["id"]
+    kind, _, val = q["data"].partition(":")
+    words = {"home": "🏠 අද", "habits": "✅ Habits", "report": "📊 Report", "urge": "🌊 Urge SOS", "count": "⏳ Countdown"}
+    if kind == "k" or (kind == "g" and val in words):
+        return await on_message({"chat": {"id": chat, "type": "private"}, "from": q["from"], "text": val if kind == "k" else words[val]})
+    L, all_ = await load()
+    if kind in ("q", "n", "r") or q["data"] == "g:ten":
+        if kind == "n":
+            i, n = val.split(":"); name = f"{MISSIONS[int(i)]} {n}"; L["strikes"].setdefault(name, {"len": int(n), "days": []}); val = "active"
+        if kind == "r" and int(val) < len(L["strikes"]):
+            v = list(L["strikes"].values())[int(val)]; v.setdefault("resets", []).append(ds()); v["days"] = []; val = "resets"
+        if kind == "g":
+            L["habits"] = list(dict.fromkeys(L["habits"] + cards.PRESETS)); val = "checkin"
+            old = all_.get("habits")
+            if old:  # also add them to the website's habit list
+                have = {(h["t"] if isinstance(h, dict) else h[1]).lower() for h in old}
+                new = old + [{"id": f"p{i}", "t": n} for i, n in enumerate(cards.PRESETS) if n.lower() not in have]
+                await db("POST", json=[{"tg_id": UID, "k": "habits", "v": new, "updated_at": datetime.utcnow().isoformat() + "Z"}])
+        t, kb = hq(L, all_, val); await save(L); await say(chat, t, {"inline_keyboard": kb}); return await sync(L, all_)
+    k = ds(); a = q["data"].split(":"); view = None
     day = L["days"].setdefault(k, {})
     if a[0] == "h" and int(a[1]) < len(L["habits"]):
         name = L["habits"][int(a[1])]; done = L["log"].setdefault(k, []); done.remove(name) if name in done else done.append(name); view = "h"
@@ -293,6 +357,7 @@ async def webhook(request: Request):
 async def cron(request: Request, t: str = "am"):
     if request.headers.get("authorization") != f"Bearer {E('CRON_SECRET')}": raise HTTPException(401)
     L, all_ = await load()
+    if t == "sync": await sync(L, all_); return {"ok": True}
     if t == "am":
         await picture(UID, all_); await say(UID, "💬 " + QUOTES[today().toordinal() % len(QUOTES)]); txt, kb = screen(L, all_, "h"); await say(UID, "🌅 " + txt, {"inline_keyboard": kb})
     else:

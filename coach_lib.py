@@ -349,7 +349,7 @@ def banner(D):
     return _jpg(im), days, vals
 
 def weekly_img(D):
-    W, Hh = 1000, 700; im = _bg(W, Hh); t = today(); goal = 15.0
+    W, Hh = 1000, 700; im = _bg(W, Hh); t = today(); goal = float(D.get("goalH", 15)) or 15
     days = [t - timedelta(i) for i in range(6, -1, -1)]; vals = [study_on(D, d) for d in days]; mx = max(goal, max(vals), 1) * 1.2
     im = _rr(im, (40, 120, W - 40, Hh - 40), 44, (255, 255, 255, 245)); dr = ImageDraw.Draw(im)
     lg = _logo(64); im.alpha_composite(lg, (44, 30)); dr = ImageDraw.Draw(im)
@@ -396,7 +396,7 @@ def home_caption(D):
            f"🎓 {ex.year} A/L විභාගයට තව,", f"🔥 මාස <b>{d // 30}</b>", f"📚 සති <b>{d // 7}</b>", f"🔴 දින <b>{d}</b>",
            f"⏳ පැය <b>{sec // 3600 % 24}</b>", f"⚡ මිනිත්තු <b>{sec // 60 % 60}</b>", "",
            f"🚀 {bar(pct / 100, 12)} <b>{pct}%</b>", f"📅 අද Date: {t} · {SIN_DAYS[today().weekday()]}", "",
-           f"📖 {bar(study_on(D, today()) / (15.0), 8)} {study_on(D, today()):.1f}/{15.0:g}h · ✅ {round(day_pct(D, t) * 100)}% · 🔥 {streak(D)}"]
+           f"📖 {bar(study_on(D, today()) / (float(D.get('goalH', 15)) or 15), 8)} {study_on(D, today()):.1f}/{float(D.get('goalH', 15)):g}h · ✅ {round(day_pct(D, t) * 100)}% · 🔥 {streak(D)}"]
     op = sorted([x for x in D.get("tasks", []) if not x.get("done")], key=lambda x: x.get("d") or "9")[:3]
     for x in op: out.append(f"{'🎓' if is_exam(x['t']) else '📌'} {esc(x['t'][:30])} · {when(x.get('d'))}")
     out += ["", f"⚡ <i>Powered by {BRAND}</i> 🚀"]
@@ -418,7 +418,7 @@ def p_planner(D, arg=None):
     return txt, M(kb + [[B("➕ Add task / exam", callback_data="ta")], home_btn()])
 
 def p_study(D, arg=None):
-    t = today(); lines = [f"{(t - timedelta(i)).strftime('%m-%d')} {bar(study_on(D, t - timedelta(i)) / (15.0), 8)} {study_on(D, t - timedelta(i)):.1f}h" for i in range(6, -1, -1)]
+    t = today(); lines = [f"{(t - timedelta(i)).strftime('%m-%d')} {bar(study_on(D, t - timedelta(i)) / (float(D.get('goalH', 15)) or 15), 8)} {study_on(D, t - timedelta(i)):.1f}h" for i in range(6, -1, -1)]
     txt = (f"📚 <b>Study log</b>\nToday <b>{study_on(D, t):.1f}h</b> · Month <b>{month_hours(D):.1f}h</b>\n\n<code>" + "\n".join(lines) +
            "</code>\n\nTap a subject, then send hours (e.g. <code>1.5</code> or <code>2 class</code>)")
     return txt, M(grid([B(SUBJ[k], callback_data=f"lg:{k}") for k in STUDY], 2) + [home_btn()])
@@ -500,7 +500,7 @@ def p_ai(D, arg=None):
             "📷 ප්‍රශ්නයක photo එකක් එවන්නත් පුළුවන්, step by step විසඳනවා.\n🧪 Quiz එකක් ඕන නම් පහළින් තෝරන්න 👇"), M(kb)
 
 def p_today(D, arg=None):
-    t = today(); k = ds(t); goal = 15.0; sh = subj_hours(D, t); tot = study_on(D, t)
+    t = today(); k = ds(t); goal = float(D.get("goalH", 15)) or 15; sh = subj_hours(D, t); tot = study_on(D, t)
     hs = habs(D); dn = set(hlog(D).get(k, [])); miss = [h for h in hs if h[0] not in dn]; fl = (D.get("focus") or {}).get(k, {"n": 0, "m": 0})
     txt = f"📋 <b>අද</b> · {k} · {SIN_DAYS[t.weekday()]}\n\n📖 {bar(tot / goal)} <b>{tot:.1f}/{goal:g}h</b>\n"
     txt += ("  " + " · ".join(f"{SUBJ[s]} {h:.1f}h" for s, h in sh.items() if h) + "\n") if sh else ""
@@ -512,7 +512,7 @@ def p_today(D, arg=None):
     return txt, M([[B("✅ Habits", callback_data="go:habits"), B("📚 Log study", callback_data="go:study"), B("⏱️ Focus", callback_data="go:focus")], home_btn()])
 
 def report_text(D):
-    t = today(); days = [t - timedelta(i) for i in range(6, -1, -1)]; vals = [study_on(D, d) for d in days]; goal = 15.0
+    t = today(); days = [t - timedelta(i) for i in range(6, -1, -1)]; vals = [study_on(D, d) for d in days]; goal = float(D.get("goalH", 15)) or 15
     sub = {}
     for d in days:
         for k_, h in subj_hours(D, d).items(): sub[k_] = sub.get(k_, 0) + h
@@ -535,11 +535,11 @@ def p_stats(D, arg=None):
     return txt, M([home_btn()])
 
 def p_settings(D, arg=None):
-    m = D.get("_meta") or {}; g = 15.0; n = m.get("notif", True); am = m.get("am", "05:30"); pm = m.get("pm", "21:30")
+    m = D.get("_meta") or {}; g = float(D.get("goalH", 15)) or 15; n = m.get("notif", True); am = m.get("am", "05:30"); pm = m.get("pm", "21:30")
     txt = (f"⚙️ <b>Settings</b>\n\n🔔 Notifications: <b>{'ON' if n else 'OFF'}</b>\n🌅 Morning: <b>{am}</b>\n🌙 Night: <b>{pm}</b>\n🎯 Daily goal: <b>{g:g}h</b>\n"
            f"🎓 Exam: <b>{D.get('exam', '2027-08-02')}</b>  <i>(/exam 2027-08-02)</i>")
     kb = [[B("🔔 Notifications: " + ("ON ✅" if n else "OFF 🔕"), callback_data="cs:n")],
-          [B(("● " if abs(g - x) < .01 else "🎯 ") + f"{x}h", callback_data=f"cs:g:{x}") for x in (15,)],
+          [B(("● " if abs(g - x) < .01 else "🎯 ") + f"{x}h", callback_data=f"cs:g:{x}") for x in (4, 6, 8, 10)],
           [B(("● " if am == a else "🌅 ") + a, callback_data="cs:a:" + a.replace(":", "")) for a in ("04:30", "05:00", "05:30", "06:00")],
           [B(("● " if pm == a else "🌙 ") + a, callback_data="cs:p:" + a.replace(":", "")) for a in ("21:00", "21:30", "22:00", "23:00")]]
     return txt, M(kb + [home_btn()])
@@ -618,7 +618,8 @@ async def cmd_exam(update, ctx):
 async def cmd_goal(update, ctx):
     uid, D = await ctx_data(update)
     if not uid: return
-    await update.effective_message.reply_text("🎯 Daily target: 15h"); return
+    try: g = max(.5, min(16, float(ctx.args[0]))); await db_put(uid, {"goalH": g}); await update.effective_message.reply_text(f"🎯 Daily goal {g:g}h")
+    except Exception: await update.effective_message.reply_text("Usage: /goal 6")
 async def cmd_remind(update, ctx):
     uid, D = await ctx_data(update)
     if not uid: return
@@ -747,7 +748,7 @@ async def llm(system, msgs, image=None, max_tokens=1200):
 def ai_ctx(D):
     if not D: return ""
     return (f" Student context: {max(0, (exam_dt(D) - now()).days)} days left to A/L, studied {study_on(D, today()):.1f}h today "
-            f"(goal {15.0:g}h), habit streak {streak(D)} days.")
+            f"(goal {float(D.get('goalH', 15)):g}h), habit streak {streak(D)} days.")
 async def ai_chat(ctx, chat, text, D=None, image=None, msg=None):
     async def out(t):
         for i in range(0, len(t), 4000):
@@ -2169,7 +2170,7 @@ async def on_cb(update, ctx):
     if c == "cs":
         meta = D.get("_meta") or {}; meta["chat"] = q.message.chat_id
         if p[1] == "n": meta["notif"] = not meta.get("notif", True)
-        elif p[1] == "g": D["goalH"] = 15; await db_put(uid, {"goalH": D["goalH"]})
+        elif p[1] == "g": D["goalH"] = float(p[2]); await db_put(uid, {"goalH": D["goalH"]})
         elif p[1] in ("a", "p"): meta["am" if p[1] == "a" else "pm"] = p[2][:2] + ":" + p[2][2:]
         D["_meta"] = meta; await db_put(uid, {"_meta": meta}); return await page("settings")
 
