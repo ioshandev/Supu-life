@@ -198,7 +198,7 @@ def past(L, all_):
 async def picture(chat, all_):
     try:
         img, _, _ = coach.banner(all_)
-        await tg("sendPhoto", files={"photo": ("c.jpg", img.getvalue())}, chat_id=str(chat), caption=countdown(all_), parse_mode="HTML", reply_markup={"inline_keyboard": [[B("🏠 අද", "g:home"), B("✅ Habits", "g:habits")], [B("🔥 Strikes HQ", "q:home"), B("📊 Report", "g:report")], [B("🌊 Urge SOS", "g:urge"), B("🔄 Refresh", "g:count")]]})
+        await tg("sendPhoto", files={"photo": ("c.jpg", img.getvalue())}, chat_id=str(chat), caption=coach.home_caption(all_)[:1024], parse_mode="HTML", reply_markup={"inline_keyboard": [[B("🏠 අද", "g:home"), B("✅ Habits", "g:habits")], [B("🔥 Strikes HQ", "q:home"), B("📊 Report", "g:report")], [B("🌊 Urge SOS", "g:urge"), B("🔄 Refresh", "g:count")]]})
     except Exception as e:
         print("banner", e); await say(chat, countdown(all_))
 
@@ -232,7 +232,7 @@ MISSIONS = ["Study 8h", "Exercise", "No Phone Night", "Detox", "Wake Early"]
 def hq(L, all_, what):
     S_ = L["strikes"]; row = lambda n, v: f"⚡ <b>{esc(n)}</b>  Day {len(v['days'])}/{v['len']}\n{bar(min(len(v['days']) * 100 / v['len'], 100))}"
     join = lambda rows, empty: "\n\n".join(rows) or empty
-    kb = [[B(a, "q:" + x) for a, x in HQ[i:i + 2]] for i in range(0, len(HQ), 2)]
+    kb = [[B(a, "q:" + x) for a, x in HQ[i:i + 2]] for i in range(0, len(HQ), 2)] + [[B("☑️ Strike Check-in", "q:ask")]]
     if what == "center": return head("CHALLENGE CENTER") + "Mission එකක් තෝරන්න", [[B(f"{m} · {n}d", f"n:{i}:{n}") for n in (21, 31, 90)] for i, m in enumerate(MISSIONS)]
     if what == "active": t = join([row(n, v) for n, v in S_.items() if len(v["days"]) < v["len"]], "Active strikes නෑ")
     elif what == "checkin": return screen(L, all_, "h")
@@ -255,6 +255,43 @@ def countdown(all_):
     left = (date.fromisoformat(str(all_.get("exam") or "2027-08-02")) - today()).days
     return head("COUNTDOWN 🍀") + f"⏳ A/L එකට\n\n<b>දවස් {left}</b>\nසති {left // 7} · මාස {left // 30}\n\n💪 එක දවසක් ඇති. අද ඒක."
 
+# ---------- strike check-in (a day counts only after a tap)
+sid = lambda n: hashlib.md5(n.encode()).hexdigest()[:8]
+async def ask_checkin(L, chat=None):
+    k = ds(); rows = []
+    for n, v in L["strikes"].items():
+        if len(v["days"]) >= v["len"] or k in v["days"]: continue
+        v["asked"] = k
+        rows.append([B(f"✅ {n[:25]}", f"c:{sid(n)}:1:{k}"), B("❌ කළේ නෑ", f"c:{sid(n)}:0:{k}")])
+    if not rows: return False
+    kw = {"chat_id": chat or STRIKE or UID, "text": head(f"STRIKE CHECK-IN · {k}") + "අද මේවා කළාද? එකින් එක ඔබන්න.", "parse_mode": "HTML", "reply_markup": {"inline_keyboard": rows}}
+    if kw["chat_id"] == STRIKE: kw["message_thread_id"] = await topic(L, STRIKE, "📅 Check-in")
+    await save(L); await tg("sendMessage", **kw); return True
+
+async def red_alert(L, name, day):
+    im = Image.new("RGB", (1000, 560), (200, 16, 32)); dr = ImageDraw.Draw(im); f = lambda s: ImageFont.truetype(os.path.join(HERE, "bold.ttf"), s)
+    for y, s, t in ((180, 110, "STRIKE MISSED"), (340, 60, name[:24]), (450, 40, day)): dr.text((500, y), t, font=f(s), fill="white", anchor="mm")
+    b = io.BytesIO(); im.save(b, "JPEG")
+    kw = {"chat_id": str(STRIKE or UID), "caption": f"🔴🔴🔴 <b>{esc(name)}</b> · {day}\nඅද Strike එක කළේ නෑ. හෙට ආයෙ අල්ලමු.", "parse_mode": "HTML"}
+    if STRIKE: kw["message_thread_id"] = str(await topic(L, STRIKE, f"⚡ {name}"))
+    await tg("sendPhoto", files={"photo": ("r.jpg", b.getvalue())}, **kw)
+
+async def on_check(L, all_, q):
+    _, h, yes, day = q["data"].split(":")
+    name = next((n for n in L["strikes"] if sid(n) == h), None)
+    if not name: return
+    v = L["strikes"][name]; missed = v.setdefault("missed", []); was = day in missed
+    if yes == "1":
+        if day not in v["days"]: v["days"].append(day)
+        if was: missed.remove(day)
+    else:
+        if day in v["days"]: v["days"].remove(day)
+        if not was: missed.append(day); await red_alert(L, name, day)
+    await save(L)
+    kw = {"chat_id": q["message"]["chat"]["id"], "text": f"{'✅' if yes == '1' else '🔴'} {name} · {day}"}
+    if q["message"].get("is_topic_message"): kw["message_thread_id"] = q["message"]["message_thread_id"]
+    await tg("sendMessage", **kw); await sync(L, all_)
+
 # ---------- input
 async def on_message(m):
     chat = m["chat"]["id"]
@@ -266,8 +303,15 @@ async def on_message(m):
     L, all_ = await load(); k = ds()
     if m.get("photo"):
         live = {n: v for n, v in L["strikes"].items() if len(v["days"]) < v["len"]}
-        names = [n for n in live if n.lower() in text.lower()] or list(live)
-        if not names: return await say(chat, "මුලින් ➕ Strike ඔබන්න")
+        names = [n for n in live if n.lower() in text.lower()]
+        if not live: return await say(chat, "මුලින් ➕ Strike ඔබන්න")
+        if not names:  # no strike named: keep the photo, mark nothing, ask
+            if COME:
+                mt = all_.get("_topic_" + k[:7]) or await topic(L, COME, "📸 " + k[:7])
+                await tg("sendPhoto", chat_id=COME, message_thread_id=mt, photo=m["photo"][-1]["file_id"], caption=esc(text) or k)
+            await save(L)
+            if not await ask_checkin(L, chat): await say(chat, "✅ අද Strikes ඔක්කොම mark කරලා")
+            return
         for name in names:
             v = live[name]
             if k not in v["days"]: v["days"].append(k)
@@ -332,6 +376,10 @@ async def on_tap(q):
     if kind == "k" or (kind == "g" and val in words):
         return await on_message({"chat": {"id": chat, "type": "private"}, "from": q["from"], "text": val if kind == "k" else words[val]})
     L, all_ = await load()
+    if kind == "c": return await on_check(L, all_, q)
+    if q["data"] == "q:ask":
+        if not await ask_checkin(L, chat): await say(chat, "✅ Check-in කරන්න strike නෑ")
+        return
     if kind in ("q", "n", "r") or q["data"] == "g:ten":
         if kind == "n":
             i, n = val.split(":"); name = f"{MISSIONS[int(i)]} {n}"; L["strikes"].setdefault(name, {"len": int(n), "days": []}); val = "active"
@@ -379,10 +427,16 @@ async def cron(request: Request, t: str = "am"):
     L, all_ = await load()
     if t == "sync": await sync(L, all_); return {"ok": True}
     if t == "am":
+        y = ds(today() - timedelta(1))
+        for n, v in L["strikes"].items():  # asked yesterday and never confirmed
+            if v.get("asked") == y and y not in v["days"] and y not in v.setdefault("missed", []):
+                v["missed"].append(y); await red_alert(L, n, y)
+        await save(L)
         await picture(UID, all_); await say(UID, "💬 " + QUOTES[today().toordinal() % len(QUOTES)]); txt, kb = screen(L, all_, "h"); await say(UID, "🌅 " + txt, {"inline_keyboard": kb})
     else:
         await say(UID, home(L, all_) + "\n\n🌙 /journal එකක් ලියන්න")
         if COME:
             await board(L, COME, f"🌙 {ds()}", home(L, all_))
         await sync(L, all_)
+        await ask_checkin(L)
     return {"ok": True}

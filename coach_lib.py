@@ -335,18 +335,10 @@ def _bg_light(W, Hh):
     im = Image.alpha_composite(im, ov); _IC[k] = im; return im.copy()
 
 def banner(D):
+    import lifeos_cards
     ex = exam_dt(D); sec = max(0, int((ex - now()).total_seconds())); days = sec // 86400
     vals = [("MONTHS", days // 30), ("WEEKS", days // 7), ("HOURS", sec // 3600 % 24), ("MINS", sec // 60 % 60)]
-    W, Hh = 1000, 860; CX = W // 2; im = _bg_light(W, Hh); card = (110, 200, W - 110, 650)
-    im = _rr(im, card, 64, (90, 60, 160, 70), blur=30, shift=(0, 24)); im = _rr(im, card, 64, (255, 255, 255, 255))
-    dr = ImageDraw.Draw(im); n = str(days); _txt(dr, (CX, 425), n, 310 if len(n) <= 3 else 240, (28, 25, 40)); _txt(dr, (CX, 580), "DAYS LEFT", 34, (130, 126, 150), spacing=6, bold=False)
-    pill = (250, 140, W - 250, 250)
-    im = _rr(im, pill, 55, (90, 60, 160, 60), blur=14, shift=(0, 8)); im = _rr(im, pill, 55, (255, 255, 255, 255), outline=(235, 230, 250, 255), width=2)
-    im.alpha_composite(_logo(84), (270, 153)); dr = ImageDraw.Draw(im)
-    _txt(dr, (386, 180), BRAND, 44, (28, 25, 40), anchor="lm"); _txt(dr, (388, 224), TAGLINE, 18, (124, 58, 237), anchor="lm", spacing=5)
-    _txt(dr, (CX, 735), f"A/L {ex.year}  •  {ex.strftime('%d %b %Y').upper()}", 28, (90, 85, 115), bold=False)
-    _txt(dr, (CX, 783), f"POWERED BY {BRAND.upper()}", 18, (139, 92, 246), spacing=5)
-    return _jpg(im), days, vals
+    return lifeos_cards.countdown(D, today(), ex, days), days, vals
 
 def weekly_img(D):
     W, Hh = 1000, 700; im = _bg(W, Hh); t = today(); goal = float(D.get("goalH", 15)) or 15
@@ -723,7 +715,7 @@ async def on_text(update, ctx):
         ctx.user_data["await"] = st; ctx.user_data["await_ts"] = ts; ctx.user_data["await_fail"] = f_
         await r({"log": "පැය ගණන එවන්න, උදා: 1.5 (නැවැත්තුවොත් /cancel)", "task": "Format: නම | දිනය | විෂය  (දිනය: 2026-11-02, tomorrow, +3)", "mark": "Format: නම | අවසාන ලකුණු | වටය | MCQ | SEQ | Essay  (නම + ලකුණු ඇති)", "ls": "Format: weak 2 | text  හෝ  mind 1 | text", "mist": "Format: විෂය | මාතෘකාව | වැරදුණු විදිය | නිවැරදි විදිය"}.get(k, "Try again (/cancel)"))
 
-GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite")
 def _gkey(): return os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY") or ""
 def ai_on(): return bool(_gkey() or os.environ.get("ANTHROPIC_API_KEY"))
 async def llm(system, msgs, image=None, max_tokens=1200):
